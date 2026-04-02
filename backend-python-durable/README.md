@@ -61,9 +61,9 @@ Response includes:
 The answer is grounded on Durable case data (`input`, recommendation, runtime status, phase, output).
 
 ## Local Setup
-1. Copy settings template and set Foundry values.
+1. Copy settings template and set values.
 ```powershell
-Copy-Item .env.template local.settings.json
+Copy-Item local.settings.json.sample local.settings.json
 ```
 
 2. Run Azurite.

@@ -1,0 +1,15 @@
+name: insurance-screening-demo
+metadata:
+  template: custom/insurance-screening
+infra:
+  provider: bicep
+  path: infra
+services:
+  backend:
+    project: backend-python-durable
+    language: py
+    host: function
+  frontend:
+    project: frontend-ui
+    language: js
+    host: staticwebapp

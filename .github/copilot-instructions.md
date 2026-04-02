@@ -333,3 +333,139 @@ Always convert user intent into:
 - Azure Static Web Apps for frontend hosting
 - deployable Azure infrastructure when requested
 - a complete, connected, production-ready system
+
+
+P&C Policy Screening Copilot Instructions
+Goal
+Build a production-oriented Property and Casualty (P&C) policy screening application with:
+
+Applicant intake
+Multi-step AI-assisted risk screening
+Human underwriter decisioning
+Case-level explainability
+Azure-native deployment
+Domain Shift from Life Insurance to P&C
+When generating or modifying this solution, treat it as P&C underwriting, not life underwriting.
+
+Replace life-specific fields and logic with P&C concepts:
+
+Line of business (Home, Auto, Commercial, etc.)
+Location-based peril exposure
+Property and occupancy characteristics
+Prior loss history
+Coverage limits and deductibles
+Endorsements and exclusions
+State and product eligibility rules
+
+
+Functional Capabilities Required
+1. Intake and Case Creation
+Capture P&C quote risk data from UI
+Normalize and validate payload
+Start a durable screening workflow per case
+2. Validation and Eligibility Rules
+Enforce required field checks by line of business
+Enforce state-specific and product-specific constraints
+Return actionable validation errors and warnings
+3. Multi-Agent Screening (Fan-out/Fan-in)
+Run parallel assessments:
+
+Exposure Assessment
+Loss History Assessment
+Fraud and SIU Triage
+Coverage Adequacy Review
+Regulatory and Eligibility Review
+
+Aggregate into:
+
+Eligibility decision (Eligible, Refer, Decline)
+Referral or decline reason codes
+Suggested deductible or limit adjustments
+Endorsement and exclusion suggestions
+Pricing indication inputs
+4. Human-in-the-Loop Underwriter Workflow
+Pause orchestration when referral is required
+Display pending queue for underwriters
+Support approve, reject, and request-more-info actions
+Resume and finalize orchestration after decision
+5. Case Status and Timeline
+Expose case status endpoint
+Provide stage and timeline visibility in UI
+Keep full audit history of actions and outcomes
+6. Case-Grounded Q&A
+Underwriter can ask questions about a specific case
+Responses must be grounded in that case data only
+Include explainability with reason codes and evidence fields
+7. Persistence and Auditability
+Persist:
+
+Intake payload
+Agent outputs
+Decision recommendations
+Underwriter actions
+Reason codes and evidence pointers
+Suggested API Surface
+POST /api/orchestrators/pc-policy-screening
+GET /api/cases/pending
+GET /api/cases/{instanceId}/status
+POST /api/cases/{instanceId}/decision
+POST /api/cases/{instanceId}/chat
+
+Tech Stack to Use
+Frontend
+Next.js 14 (App Router)
+React 18
+TypeScript
+Tailwind CSS
+Fetch-based API integration
+Responsive underwriter console and case detail pages
+Backend
+Azure Functions (Python v2 model)
+Azure Durable Functions for orchestration
+Durable Task Scheduler (or equivalent durable backend)
+Microsoft Agent Framework
+Azure AI Agent Server SDK
+Azure Identity with managed identity authentication
+Cosmos DB for case and decision persistence
+
+
+nfrastructure and DevOps
+Azure Developer CLI project layout
+Bicep for infrastructure
+Azure Function App for backend hosting
+Azure Static Web Apps for frontend hosting
+Azure Storage for Functions runtime
+Application Insights plus Log Analytics for observability
+RBAC-based access (least privilege)
+No secrets hardcoded in code
+AI and Agent Constraints
+Route all model interactions through Microsoft Foundry Projects
+Never call models directly from frontend
+Required flow: Frontend -> Backend API -> Foundry -> Response
+Use deterministic fallback logic when model output parsing fails
+
+Underwriter UX Requirements
+Underwriter view must show:
+
+Case summary
+Risk signals by category
+Peril and exposure highlights
+Loss history evidence
+Eligibility and reason codes
+Pricing and coverage adjustment suggestions
+Decision actions and AI chat panel
+Non-Functional Expectations
+Deterministic orchestration behavior
+Idempotent decision endpoints
+Traceable reasoning and audit trail
+Clear error handling and validation messaging
+Production-ready configuration with environment variables
+Output Expectations for Copilot
+When generating code or updates, always provide:
+
+Updated architecture summary
+Changed API contracts
+Data model changes
+UI flow changes
+Infra impact
+Assumptions and open items

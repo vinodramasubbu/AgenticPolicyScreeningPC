@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "environmentName": {
+      "value": "dev"
+    },
+    "location": {
+      "value": "eastus2"
+    },
+    "taskHubName": {
+      "value": "insurance-screening"
+    },
+    "durableTaskSchedulerConnectionString": {
+      "value": ""
+    },
+    "foundryProjectEndpoint": {
+      "value": ""
+    },
+    "foundryModelDeploymentName": {
+      "value": "gpt-5.4"
+    },
+    "cosmosDatabaseName": {
+      "value": "policydb"
+    },
+    "cosmosContainerName": {
+      "value": "decision"
+    },
+    "cosmosPartitionKeyPath": {
+      "value": "/id"
+    }
+  }
+}

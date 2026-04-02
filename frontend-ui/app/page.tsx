@@ -1,82 +1,96 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { IntakePayload, startCase } from "@/lib/api";
+import { PcIntakePayload, startCase, startCaseFromPdf } from "@/lib/api";
 
-type OccupationProfile = "office" | "service" | "healthcare" | "transport" | "construction" | "public_safety";
-
-type IntakeFormValues = {
-  applicantName: string;
-  age: number;
-  requestedCoverage: number;
-  annualIncome: number;
-  smoker: boolean;
-  priorClaims: number;
-  region: string;
-  productType: IntakePayload["productType"];
-  policyTermYears: IntakePayload["policyTermYears"];
-  creditBand: IntakePayload["creditBand"];
-  bmiInput: string;
-  hasChronicCondition: boolean;
-  monthlyDebtPayments: number;
-  occupationProfile: OccupationProfile;
+type IntakeFormValues = PcIntakePayload & {
+  endorsementsCsv: string;
+  exclusionsCsv: string;
 };
 
-const ALLOWED_STATES = ["MA", "ME", "NH", "NY", "NJ", "DE", "MD", "VA", "NV", "SC", "GA", "FL"];
+const STATES = ["AZ", "CA", "CO", "FL", "GA", "IL", "MD", "NC", "NJ", "NV", "NY", "OH", "PA", "SC", "TX", "VA", "WA"];
 
 const initialValues: IntakeFormValues = {
   applicantName: "",
-  age: 35,
-  requestedCoverage: 500000,
-  annualIncome: 90000,
-  smoker: false,
-  priorClaims: 0,
-  region: "MA",
-  productType: "term_life",
-  policyTermYears: 20,
+  lineOfBusiness: "homeowners",
+  state: "TX",
+  propertyAddress: "",
+  occupancyType: "owner_occupied",
+  constructionType: "frame",
+  yearBuilt: 2008,
+  squareFeet: 2200,
+  protectionClass: 4,
+  distanceToCoastMiles: 42,
+  priorLossCount5y: 0,
+  priorLossAmount5y: 0,
+  requestedLimit: 600000,
+  deductible: 2500,
   creditBand: "good",
-  bmiInput: "26",
-  hasChronicCondition: false,
-  monthlyDebtPayments: 2200,
-  occupationProfile: "office"
+  replacementCostEstimate: 575000,
+  hasPriorPolicyCancellation: false,
+  hasOpenSiuCase: false,
+  businessType: "",
+  vehicleYear: 2022,
+  driverAge: 39,
+  endorsementsRequested: [],
+  exclusionsDeclared: [],
+  endorsementsCsv: "water_backup, ordinance_or_law",
+  exclusionsCsv: "flood"
 };
 
-function mapOccupationProfileToClass(profile: OccupationProfile): IntakePayload["occupationClass"] {
-  switch (profile) {
-    case "office":
-      return "low";
-    case "service":
-    case "healthcare":
-    case "transport":
-      return "medium";
-    case "construction":
-    case "public_safety":
-      return "high";
-    default:
-      return "medium";
-  }
-}
+function toPayload(form: IntakeFormValues): PcIntakePayload {
+  const endorsements = form.endorsementsCsv
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const exclusions = form.exclusionsCsv
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 
-function computeDebtToIncomeRatio(annualIncome: number, monthlyDebtPayments: number): number {
-  const monthlyIncome = annualIncome / 12;
-  if (!Number.isFinite(monthlyIncome) || monthlyIncome <= 0) {
-    return 0;
-  }
-
-  const rawRatio = monthlyDebtPayments / monthlyIncome;
-  const clamped = Math.max(0, Math.min(1, rawRatio));
-  return Number(clamped.toFixed(2));
+  return {
+    applicantName: form.applicantName,
+    lineOfBusiness: form.lineOfBusiness,
+    state: form.state,
+    propertyAddress: form.propertyAddress,
+    occupancyType: form.occupancyType,
+    constructionType: form.constructionType,
+    yearBuilt: form.yearBuilt,
+    squareFeet: form.squareFeet,
+    protectionClass: form.protectionClass,
+    distanceToCoastMiles: form.distanceToCoastMiles,
+    priorLossCount5y: form.priorLossCount5y,
+    priorLossAmount5y: form.priorLossAmount5y,
+    requestedLimit: form.requestedLimit,
+    deductible: form.deductible,
+    creditBand: form.creditBand,
+    endorsementsRequested: endorsements,
+    exclusionsDeclared: exclusions,
+    replacementCostEstimate: form.replacementCostEstimate,
+    hasPriorPolicyCancellation: form.hasPriorPolicyCancellation,
+    hasOpenSiuCase: form.hasOpenSiuCase,
+    businessType: form.lineOfBusiness === "commercial_property" ? form.businessType || undefined : undefined,
+    vehicleYear: form.lineOfBusiness === "personal_auto" ? form.vehicleYear : undefined,
+    driverAge: form.lineOfBusiness === "personal_auto" ? form.driverAge : undefined
+  };
 }
 
 export default function IntakePage() {
   const [form, setForm] = useState<IntakeFormValues>(initialValues);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [pdfSubmitting, setPdfSubmitting] = useState(false);
   const router = useRouter();
 
-  const computedDti = computeDebtToIncomeRatio(form.annualIncome, form.monthlyDebtPayments);
+  const rateHint = useMemo(() => {
+    const ratio = form.requestedLimit > 0 ? form.deductible / form.requestedLimit : 0;
+    if (ratio < 0.004) return "Low deductible ratio may increase referral likelihood.";
+    if (ratio > 0.05) return "High deductible ratio may reduce indicated premium.";
+    return "Deductible ratio is in a typical underwriting band.";
+  }, [form.requestedLimit, form.deductible]);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -84,23 +98,7 @@ export default function IntakePage() {
     setError(null);
 
     try {
-      const payload: IntakePayload = {
-        applicantName: form.applicantName,
-        age: form.age,
-        requestedCoverage: form.requestedCoverage,
-        annualIncome: form.annualIncome,
-        smoker: form.smoker,
-        priorClaims: form.priorClaims,
-        region: form.region,
-        productType: form.productType,
-        policyTermYears: form.policyTermYears,
-        occupationClass: mapOccupationProfileToClass(form.occupationProfile),
-        creditBand: form.creditBand,
-        debtToIncomeRatio: computedDti,
-        bmi: form.bmiInput === "" ? undefined : Number(form.bmiInput),
-        hasChronicCondition: form.hasChronicCondition
-      };
-
+      const payload = toPayload(form);
       const { instanceId } = await startCase(payload);
       router.push(`/cases/${instanceId}`);
     } catch (e) {
@@ -110,151 +108,91 @@ export default function IntakePage() {
     }
   }
 
+  async function onPdfSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!pdfFile) {
+      setError("Select a PDF file first.");
+      return;
+    }
+
+    setPdfSubmitting(true);
+    setError(null);
+    try {
+      const { instanceId } = await startCaseFromPdf(pdfFile);
+      router.push(`/cases/${instanceId}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "PDF submission failed");
+    } finally {
+      setPdfSubmitting(false);
+    }
+  }
+
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col justify-center px-4 py-4 lg:px-8 lg:py-6">
+    <main className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col px-4 py-4 lg:px-8 lg:py-6">
       <div className="mb-5 flex gap-2">
         <Link href="/" className="rounded-full bg-[#0f766e] px-4 py-2 text-sm font-semibold text-white">
-          Intake
+          P&C Intake
         </Link>
         <Link href="/underwriter" className="rounded-full bg-[#e6deca] px-4 py-2 text-sm font-semibold text-[#1f2a22]">
-          Pending Decisions
+          Underwriter Queue
         </Link>
       </div>
-      <div className="rounded-3xl border border-[#d8cfbc] bg-[#f8f4ea]/90 p-5 shadow-xl lg:p-6">
-        <p className="text-sm uppercase tracking-[0.2em] text-[#0f766e]">Durable Multi-Agent Insurance Workflow</p>
-        <h1 className="mt-3 text-4xl font-semibold leading-tight">Policy Intake and AI Screening</h1>
-        <p className="mt-4 max-w-2xl text-[#5e5a52]">
-          Submit a policy request. Durable Functions orchestrates multiple screening agents, then pauses for
-          underwriter approval before finalizing the case.
+
+      <section className="rounded-3xl border border-[#d8cfbc] bg-[#f8f4ea]/90 p-5 shadow-xl lg:p-6">
+        <p className="text-sm uppercase tracking-[0.2em] text-[#0f766e]">Durable P&C Screening Workflow</p>
+        <h1 className="mt-3 text-4xl font-semibold leading-tight">Property and Casualty Policy Intake</h1>
+        <p className="mt-3 max-w-3xl text-[#5e5a52]">
+          Submit risk data directly or upload a P&C intake PDF. Durable Functions orchestrates multi-agent screening,
+          then pauses for underwriter review with case-level explainability.
         </p>
+
+        <form onSubmit={onPdfSubmit} className="mt-5 rounded-xl border border-dashed border-[#c9bfa8] bg-white p-4">
+          <h2 className="text-lg font-semibold">Start from PDF intake</h2>
+          <p className="mt-1 text-sm text-[#5e5a52]">Upload a single PDF containing the applicant and risk details.</p>
+          <div className="mt-3 flex flex-col gap-2 md:flex-row md:items-center">
+            <input
+              type="file"
+              accept="application/pdf"
+              onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
+              className="w-full rounded-lg border border-[#c9bfa8] bg-white p-2"
+            />
+            <button
+              type="submit"
+              disabled={pdfSubmitting}
+              className="rounded-lg bg-[#0f766e] px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {pdfSubmitting ? "Parsing PDF..." : "Upload PDF and Start"}
+            </button>
+          </div>
+        </form>
 
         <form className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4" onSubmit={onSubmit}>
           <label className="flex flex-col gap-1">
             Applicant name
-            <input
-              className="rounded-lg border border-[#c9bfa8] bg-white p-3"
-              value={form.applicantName}
-              onChange={(e) => setForm((v) => ({ ...v, applicantName: e.target.value }))}
-              required
-            />
+            <input className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.applicantName} onChange={(e) => setForm((v) => ({ ...v, applicantName: e.target.value }))} required />
           </label>
 
           <label className="flex flex-col gap-1">
-            State code
-            <select
-              className="rounded-lg border border-[#c9bfa8] bg-white p-3"
-              value={form.region}
-              onChange={(e) => setForm((v) => ({ ...v, region: e.target.value }))}
-            >
-              {ALLOWED_STATES.map((state) => (
-                <option key={state} value={state}>
-                  {state}
-                </option>
+            Line of business
+            <select className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.lineOfBusiness} onChange={(e) => setForm((v) => ({ ...v, lineOfBusiness: e.target.value as PcIntakePayload["lineOfBusiness"] }))}>
+              <option value="homeowners">Homeowners</option>
+              <option value="personal_auto">Personal Auto</option>
+              <option value="commercial_property">Commercial Property</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            State
+            <select className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.state} onChange={(e) => setForm((v) => ({ ...v, state: e.target.value }))}>
+              {STATES.map((s) => (
+                <option key={s} value={s}>{s}</option>
               ))}
             </select>
           </label>
 
           <label className="flex flex-col gap-1">
-            Product type
-            <select
-              className="rounded-lg border border-[#c9bfa8] bg-white p-3"
-              value={form.productType}
-              onChange={(e) => setForm((v) => ({ ...v, productType: e.target.value as IntakePayload["productType"] }))}
-            >
-              <option value="term_life">Term life</option>
-              <option value="whole_life">Whole life</option>
-              <option value="universal_life">Universal life</option>
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1">
-            Policy term (years)
-            <select
-              className="rounded-lg border border-[#c9bfa8] bg-white p-3"
-              value={form.policyTermYears}
-              onChange={(e) => setForm((v) => ({ ...v, policyTermYears: Number(e.target.value) as IntakePayload["policyTermYears"] }))}
-            >
-              <option value={10}>10</option>
-              <option value={15}>15</option>
-              <option value={20}>20</option>
-              <option value={25}>25</option>
-              <option value={30}>30</option>
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1">
-            Age
-            <input
-              type="number"
-              min={18}
-              className="rounded-lg border border-[#c9bfa8] bg-white p-3"
-              value={form.age}
-              onChange={(e) => setForm((v) => ({ ...v, age: Number(e.target.value) }))}
-              required
-            />
-          </label>
-
-          <label className="flex flex-col gap-1">
-            Prior claims
-            <input
-              type="number"
-              min={0}
-              className="rounded-lg border border-[#c9bfa8] bg-white p-3"
-              value={form.priorClaims}
-              onChange={(e) => setForm((v) => ({ ...v, priorClaims: Number(e.target.value) }))}
-              required
-            />
-          </label>
-
-          <label className="flex flex-col gap-1">
-            What best describes the applicant occupation?
-            <select
-              className="rounded-lg border border-[#c9bfa8] bg-white p-3"
-              value={form.occupationProfile}
-              onChange={(e) => setForm((v) => ({ ...v, occupationProfile: e.target.value as OccupationProfile }))}
-            >
-              <option value="office">Office / Tech / Education</option>
-              <option value="service">Retail / Hospitality / Service</option>
-              <option value="healthcare">Healthcare / Clinical</option>
-              <option value="transport">Transport / Field Operations</option>
-              <option value="construction">Construction / Heavy Industry</option>
-              <option value="public_safety">Public Safety / Emergency Response</option>
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1">
-            Requested coverage
-            <input
-              type="number"
-              min={10000}
-              step={1000}
-              className="rounded-lg border border-[#c9bfa8] bg-white p-3"
-              value={form.requestedCoverage}
-              onChange={(e) => setForm((v) => ({ ...v, requestedCoverage: Number(e.target.value) }))}
-              required
-            />
-          </label>
-
-          <label className="flex flex-col gap-1">
-            Annual income
-            <input
-              type="number"
-              min={1000}
-              step={1000}
-              className="rounded-lg border border-[#c9bfa8] bg-white p-3"
-              value={form.annualIncome}
-              onChange={(e) => setForm((v) => ({ ...v, annualIncome: Number(e.target.value) }))}
-              required
-            />
-          </label>
-
-          <label className="flex flex-col gap-1">
             Credit band
-            <select
-              className="rounded-lg border border-[#c9bfa8] bg-white p-3"
-              value={form.creditBand}
-              onChange={(e) => setForm((v) => ({ ...v, creditBand: e.target.value as IntakePayload["creditBand"] }))}
-            >
+            <select className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.creditBand} onChange={(e) => setForm((v) => ({ ...v, creditBand: e.target.value as PcIntakePayload["creditBand"] }))}>
               <option value="excellent">Excellent</option>
               <option value="good">Good</option>
               <option value="fair">Fair</option>
@@ -262,71 +200,110 @@ export default function IntakePage() {
             </select>
           </label>
 
-          <label className="flex flex-col gap-1">
-            Monthly debt payments (USD)
-            <input
-              type="number"
-              min={0}
-              step={50}
-              className="rounded-lg border border-[#c9bfa8] bg-white p-3"
-              value={form.monthlyDebtPayments}
-              onChange={(e) => setForm((v) => ({ ...v, monthlyDebtPayments: Number(e.target.value) }))}
-              required
-            />
+          <label className="md:col-span-2 xl:col-span-4 flex flex-col gap-1">
+            Property address
+            <input className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.propertyAddress} onChange={(e) => setForm((v) => ({ ...v, propertyAddress: e.target.value }))} required />
           </label>
 
-          <label className="flex flex-col gap-1">
-            Calculated debt-to-income ratio
-            <input
-              className="rounded-lg border border-[#c9bfa8] bg-[#f6f2e7] p-3"
-              value={computedDti}
-              readOnly
-            />
+          <label className="flex flex-col gap-1">Occupancy type
+            <select className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.occupancyType} onChange={(e) => setForm((v) => ({ ...v, occupancyType: e.target.value as PcIntakePayload["occupancyType"] }))}>
+              <option value="owner_occupied">Owner Occupied</option>
+              <option value="tenant_occupied">Tenant Occupied</option>
+              <option value="vacant">Vacant</option>
+              <option value="commercial">Commercial</option>
+            </select>
           </label>
 
-          <label className="flex flex-col gap-1">
-            BMI (optional)
-            <input
-              type="number"
-              min={15}
-              max={60}
-              step={0.1}
-              className="rounded-lg border border-[#c9bfa8] bg-white p-3"
-              value={form.bmiInput}
-              onChange={(e) => setForm((v) => ({ ...v, bmiInput: e.target.value }))}
-            />
+          <label className="flex flex-col gap-1">Construction type
+            <select className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.constructionType} onChange={(e) => setForm((v) => ({ ...v, constructionType: e.target.value as PcIntakePayload["constructionType"] }))}>
+              <option value="frame">Frame</option>
+              <option value="masonry">Masonry</option>
+              <option value="steel">Steel</option>
+              <option value="mixed">Mixed</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">Year built
+            <input type="number" min={1850} max={2099} className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.yearBuilt} onChange={(e) => setForm((v) => ({ ...v, yearBuilt: Number(e.target.value) }))} />
+          </label>
+
+          <label className="flex flex-col gap-1">Square feet
+            <input type="number" min={300} className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.squareFeet} onChange={(e) => setForm((v) => ({ ...v, squareFeet: Number(e.target.value) }))} />
+          </label>
+
+          <label className="flex flex-col gap-1">Protection class (1-10)
+            <input type="number" min={1} max={10} className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.protectionClass} onChange={(e) => setForm((v) => ({ ...v, protectionClass: Number(e.target.value) }))} />
+          </label>
+
+          <label className="flex flex-col gap-1">Distance to coast (miles)
+            <input type="number" min={0} className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.distanceToCoastMiles} onChange={(e) => setForm((v) => ({ ...v, distanceToCoastMiles: Number(e.target.value) }))} />
+          </label>
+
+          <label className="flex flex-col gap-1">Prior loss count (5y)
+            <input type="number" min={0} className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.priorLossCount5y} onChange={(e) => setForm((v) => ({ ...v, priorLossCount5y: Number(e.target.value) }))} />
+          </label>
+
+          <label className="flex flex-col gap-1">Prior loss amount (5y)
+            <input type="number" min={0} className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.priorLossAmount5y} onChange={(e) => setForm((v) => ({ ...v, priorLossAmount5y: Number(e.target.value) }))} />
+          </label>
+
+          <label className="flex flex-col gap-1">Requested limit
+            <input type="number" min={25000} step={1000} className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.requestedLimit} onChange={(e) => setForm((v) => ({ ...v, requestedLimit: Number(e.target.value) }))} />
+          </label>
+
+          <label className="flex flex-col gap-1">Deductible
+            <input type="number" min={250} step={250} className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.deductible} onChange={(e) => setForm((v) => ({ ...v, deductible: Number(e.target.value) }))} />
+          </label>
+
+          <label className="flex flex-col gap-1">Replacement cost estimate
+            <input type="number" min={10000} className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.replacementCostEstimate ?? 0} onChange={(e) => setForm((v) => ({ ...v, replacementCostEstimate: Number(e.target.value) }))} />
+          </label>
+
+          <label className="md:col-span-2 xl:col-span-2 flex flex-col gap-1">Requested endorsements (comma separated)
+            <input className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.endorsementsCsv} onChange={(e) => setForm((v) => ({ ...v, endorsementsCsv: e.target.value }))} />
+          </label>
+
+          <label className="md:col-span-2 xl:col-span-2 flex flex-col gap-1">Declared exclusions (comma separated)
+            <input className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.exclusionsCsv} onChange={(e) => setForm((v) => ({ ...v, exclusionsCsv: e.target.value }))} />
+          </label>
+
+          {form.lineOfBusiness === "commercial_property" && (
+            <label className="md:col-span-2 xl:col-span-2 flex flex-col gap-1">Business type
+              <input className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.businessType || ""} onChange={(e) => setForm((v) => ({ ...v, businessType: e.target.value }))} />
+            </label>
+          )}
+
+          {form.lineOfBusiness === "personal_auto" && (
+            <>
+              <label className="flex flex-col gap-1">Vehicle year
+                <input type="number" min={1980} max={2099} className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.vehicleYear ?? 2022} onChange={(e) => setForm((v) => ({ ...v, vehicleYear: Number(e.target.value) }))} />
+              </label>
+              <label className="flex flex-col gap-1">Driver age
+                <input type="number" min={16} max={100} className="rounded-lg border border-[#c9bfa8] bg-white p-3" value={form.driverAge ?? 35} onChange={(e) => setForm((v) => ({ ...v, driverAge: Number(e.target.value) }))} />
+              </label>
+            </>
+          )}
+
+          <label className="xl:col-span-2 flex items-center gap-2 rounded-lg bg-[#efe7d6] p-3">
+            <input type="checkbox" checked={Boolean(form.hasPriorPolicyCancellation)} onChange={(e) => setForm((v) => ({ ...v, hasPriorPolicyCancellation: e.target.checked }))} />
+            Prior policy cancellation recorded
           </label>
 
           <label className="xl:col-span-2 flex items-center gap-2 rounded-lg bg-[#efe7d6] p-3">
-            <input
-              type="checkbox"
-              checked={form.smoker}
-              onChange={(e) => setForm((v) => ({ ...v, smoker: e.target.checked }))}
-            />
-            Applicant is a smoker
+            <input type="checkbox" checked={Boolean(form.hasOpenSiuCase)} onChange={(e) => setForm((v) => ({ ...v, hasOpenSiuCase: e.target.checked }))} />
+            Open SIU case marker
           </label>
 
-          <label className="xl:col-span-2 flex items-center gap-2 rounded-lg bg-[#efe7d6] p-3">
-            <input
-              type="checkbox"
-              checked={Boolean(form.hasChronicCondition)}
-              onChange={(e) => setForm((v) => ({ ...v, hasChronicCondition: e.target.checked }))}
-            />
-            Applicant has chronic condition history
-          </label>
+          <div className="xl:col-span-4 rounded-lg bg-[#f2ebda] p-3 text-sm text-[#5e5a52]">{rateHint}</div>
 
           <div className="xl:col-span-4 mt-1 flex items-center gap-3">
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-lg bg-[#0f766e] px-5 py-3 font-semibold text-white transition hover:bg-[#0c5f59] disabled:opacity-60"
-            >
-              {submitting ? "Starting workflow..." : "Start Durable Screening"}
+            <button type="submit" disabled={submitting} className="rounded-lg bg-[#0f766e] px-5 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60">
+              {submitting ? "Submitting..." : "Start P&C Screening"}
             </button>
             {error && <p className="text-sm text-[#9a3412]">{error}</p>}
           </div>
         </form>
-      </div>
+      </section>
     </main>
   );
 }

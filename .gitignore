@@ -2,6 +2,7 @@
 node_modules/
 .next/
 out/
+tsconfig.tsbuildinfo
 
 # Python
 __pycache__/
@@ -16,6 +17,10 @@ __blobstorage__/
 __queuestorage__/
 __tablestorage__/
 *.log
+
+# Local env
+.env.local
+AzuriteConfig/
 
 # OS/editor
 .vscode/

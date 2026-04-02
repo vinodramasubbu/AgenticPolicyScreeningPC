@@ -11,6 +11,8 @@
     "TASKHUB_NAME": "insurance-screening",
     "FOUNDRY_PROJECT_ENDPOINT":"https://xxxx-resource.services.ai.azure.com/api/projects/xxxxx",
     "FOUNDRY_MODEL_DEPLOYMENT_NAME":"gpt-5.4",
+    "FOUNDRY_PDF_MODEL_DEPLOYMENT_NAME":"gpt-5.4",
+    "FOUNDRY_CASE_QA_MODEL_DEPLOYMENT_NAME":"gpt-5.4",
     "COSMOS_ENDPOINT": "https://xxxxxxx.documents.azure.com:443/",
     "COSMOS_CONNECTION__accountEndpoint": "https://xxxxxx.documents.azure.com:443/",
     "COSMOS_DATABASE_NAME": "policydb",

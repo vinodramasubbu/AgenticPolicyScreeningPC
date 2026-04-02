@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { CaseStatus, getCaseStatus, submitDecision } from "@/lib/api";
+import { formatReasonCode } from "@/lib/reasonCodes";
 
 function statusChip(runtimeStatus: string) {
   if (runtimeStatus === "Completed") return "bg-emerald-100 text-emerald-700";
@@ -46,11 +47,9 @@ export default function CaseDetailPage() {
     };
   }, [instanceId]);
 
-  const awaitingApproval = useMemo(() => {
-    return status?.customStatus?.phase === "awaiting_underwriter_approval";
-  }, [status]);
+  const awaitingReview = useMemo(() => status?.customStatus?.phase === "awaiting_underwriter_review", [status]);
 
-  async function decide(decision: "approve" | "reject") {
+  async function decide(decision: "approve" | "reject" | "request_more_info") {
     if (!instanceId) {
       setError("Missing case id in route.");
       return;
@@ -69,15 +68,18 @@ export default function CaseDetailPage() {
   }
 
   const progressValue = Number(status?.customStatus?.progress || 0);
+  const recommendation = status?.customStatus?.recommendation;
+  const suggestedAdjustments = recommendation?.suggestedAdjustments;
+  const pricingIndication = recommendation?.pricingIndication;
 
   return (
     <main className="mx-auto min-h-screen max-w-6xl p-6 lg:p-10">
       <div className="mb-5 flex gap-2">
         <Link href="/" className="rounded-full bg-[#e6deca] px-4 py-2 text-sm font-semibold text-[#1f2a22]">
-          Intake
+          P&C Intake
         </Link>
         <Link href="/underwriter" className="rounded-full bg-[#0f766e] px-4 py-2 text-sm font-semibold text-white">
-          Pending Decisions
+          Underwriter Queue
         </Link>
       </div>
       <div className="grid gap-6 lg:grid-cols-3">
@@ -85,7 +87,7 @@ export default function CaseDetailPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-3xl font-semibold">Case {instanceId}</h1>
-              <p className="text-[#5e5a52]">Durable orchestration status and screening output</p>
+              <p className="text-[#5e5a52]">Durable orchestration timeline and outputs</p>
             </div>
             <span className={`rounded-full px-3 py-1 text-sm font-semibold ${statusChip(status?.runtimeStatus || "Pending")}`}>
               {status?.runtimeStatus || "Loading"}
@@ -111,26 +113,74 @@ export default function CaseDetailPage() {
             ))}
           </div>
 
-          {status?.customStatus?.recommendation && (
+          {recommendation && (
             <div className="mt-6 rounded-xl bg-[#efe7d6] p-4">
-              <h2 className="text-xl font-semibold">Screening recommendation</h2>
-              <p className="mt-1 text-sm text-[#5e5a52]">
-                Suggested action: <strong>{status.customStatus.recommendation.backendRecommendation}</strong>
-              </p>
-              <p className="text-sm text-[#5e5a52]">
-                Composite score: <strong>{status.customStatus.recommendation.compositeScore}</strong>
-              </p>
-              <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-[#4a463f]">
-                {(status.customStatus.recommendation.rationale || []).map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
+              <h2 className="text-xl font-semibold">AI recommendation</h2>
+
+              <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-lg bg-white p-3">
+                  <p className="text-xs uppercase tracking-[0.16em] text-[#5e5a52]">Eligibility</p>
+                  <p className="mt-2 text-lg font-semibold capitalize">{recommendation.eligibilityDecision || "-"}</p>
+                </div>
+                <div className="rounded-lg bg-white p-3">
+                  <p className="text-xs uppercase tracking-[0.16em] text-[#5e5a52]">Composite score</p>
+                  <p className="mt-2 text-lg font-semibold">{recommendation.compositeScore ?? "-"}</p>
+                </div>
+                <div className="rounded-lg bg-white p-3">
+                  <p className="text-xs uppercase tracking-[0.16em] text-[#5e5a52]">Suggested limit</p>
+                  <p className="mt-2 text-lg font-semibold">{suggestedAdjustments?.limit != null ? `$${Number(suggestedAdjustments.limit).toLocaleString()}` : "-"}</p>
+                </div>
+                <div className="rounded-lg bg-white p-3">
+                  <p className="text-xs uppercase tracking-[0.16em] text-[#5e5a52]">Indicated premium</p>
+                  <p className="mt-2 text-lg font-semibold">{pricingIndication?.indicatedPremium != null ? `$${Number(pricingIndication.indicatedPremium).toLocaleString()}` : "-"}</p>
+                </div>
+              </div>
+
+              <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                <div className="rounded-lg bg-white p-4">
+                  <h3 className="font-semibold">Reason codes</h3>
+                  {recommendation.reasonCodes?.length ? (
+                    <ul className="mt-3 space-y-2 text-sm text-[#3f3a31]">
+                      {recommendation.reasonCodes.map((code) => (
+                        <li key={code} className="rounded-md bg-[#f8f4ea] px-3 py-2">
+                          <span>{formatReasonCode(code)}</span>
+                          <span className="ml-2 text-xs text-[#8a8478]">{code}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-3 text-sm text-[#5e5a52]">No reason codes.</p>
+                  )}
+                </div>
+
+                <div className="rounded-lg bg-white p-4">
+                  <h3 className="font-semibold">Coverage and pricing</h3>
+                  <div className="mt-3 grid gap-2 text-sm text-[#3f3a31]">
+                    <div className="flex items-center justify-between rounded-md bg-[#f8f4ea] px-3 py-2"><span>Suggested deductible</span><span className="font-semibold">{suggestedAdjustments?.deductible != null ? `$${Number(suggestedAdjustments.deductible).toLocaleString()}` : "-"}</span></div>
+                    <div className="flex items-center justify-between rounded-md bg-[#f8f4ea] px-3 py-2"><span>Base premium</span><span className="font-semibold">{pricingIndication?.basePremium != null ? `$${Number(pricingIndication.basePremium).toLocaleString()}` : "-"}</span></div>
+                    <div className="flex items-center justify-between rounded-md bg-[#f8f4ea] px-3 py-2"><span>Risk multiplier</span><span className="font-semibold">{pricingIndication?.riskMultiplier ?? "-"}</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 rounded-lg bg-white p-4">
+                <h3 className="font-semibold">Evidence</h3>
+                {recommendation.evidence?.length ? (
+                  <ul className="mt-3 space-y-2 text-sm text-[#3f3a31]">
+                    {recommendation.evidence.map((item, index) => (
+                      <li key={`${index}-${item}`} className="rounded-md bg-[#f8f4ea] px-3 py-2">{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 text-sm text-[#5e5a52]">No evidence available.</p>
+                )}
+              </div>
             </div>
           )}
 
           {status?.output && (
             <div className="mt-6 rounded-xl bg-[#e8f6f3] p-4">
-              <h2 className="text-xl font-semibold">Final case outcome</h2>
+              <h2 className="text-xl font-semibold">Final outcome</h2>
               <pre className="mt-3 overflow-auto rounded-lg bg-white p-3 text-xs">{JSON.stringify(status.output, null, 2)}</pre>
             </div>
           )}
@@ -139,39 +189,21 @@ export default function CaseDetailPage() {
         </section>
 
         <aside className="rounded-2xl border border-[#d8cfbc] bg-[#f8f4ea]/90 p-6">
-          <h2 className="text-2xl font-semibold">Underwriter desk</h2>
-          <p className="mt-2 text-sm text-[#5e5a52]">
-            Approval controls unlock when the durable orchestration reaches the waiting state.
-          </p>
+          <h2 className="text-2xl font-semibold">Underwriter actions</h2>
+          <p className="mt-2 text-sm text-[#5e5a52]">Actions unlock when orchestration is paused for review.</p>
 
-          <textarea
-            className="mt-4 h-36 w-full rounded-lg border border-[#c9bfa8] bg-white p-3 text-sm"
-            placeholder="Optional underwriter notes"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-          />
+          <textarea className="mt-4 h-36 w-full rounded-lg border border-[#c9bfa8] bg-white p-3 text-sm" value={notes} onChange={(e) => setNotes(e.target.value)} />
 
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <button
-              disabled={!awaitingApproval || submitting}
-              onClick={() => decide("approve")}
-              className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Approve
-            </button>
-            <button
-              disabled={!awaitingApproval || submitting}
-              onClick={() => decide("reject")}
-              className="rounded-lg bg-rose-600 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Reject
-            </button>
+          <div className="mt-4 grid gap-2">
+            <button disabled={!awaitingReview || submitting} onClick={() => decide("approve")} className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">Approve</button>
+            <button disabled={!awaitingReview || submitting} onClick={() => decide("request_more_info")} className="rounded-lg bg-amber-600 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">Request More Info</button>
+            <button disabled={!awaitingReview || submitting} onClick={() => decide("reject")} className="rounded-lg bg-rose-600 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">Reject</button>
           </div>
 
           <p className="mt-4 text-xs text-[#5e5a52]">
-            {awaitingApproval
+            {awaitingReview
               ? "Workflow is paused and waiting for your decision."
-              : "Workflow has not yet reached approval stage or is already completed."}
+              : "Workflow has not yet reached review stage or is already completed."}
           </p>
         </aside>
       </div>
